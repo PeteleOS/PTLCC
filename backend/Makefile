@@ -1,109 +1,103 @@
 .POSIX:
+.SUFFIXES: .o .c
 
-PREFIX=/usr/local
-BINDIR=$(PREFIX)/bin
-MANDIR=$(PREFIX)/share/man
-BACKEND=qbe
+PREFIX = /usr/local
+BINDIR = $(PREFIX)/bin
 
-objdir=.
--include config.mk
+COMMOBJ  = main.o util.o parse.o abi.o cfg.o mem.o ssa.o alias.o load.o \
+           copy.o fold.o gvn.o gcm.o simpl.o ifopt.o live.o spill.o rega.o \
+           emit.o
+AMD64OBJ = amd64/targ.o amd64/sysv.o amd64/isel.o amd64/emit.o amd64/winabi.o
+ARM64OBJ = arm64/targ.o arm64/abi.o arm64/isel.o arm64/emit.o
+RV64OBJ  = rv64/targ.o rv64/abi.o rv64/isel.o rv64/emit.o
+OBJ      = $(COMMOBJ) $(AMD64OBJ) $(ARM64OBJ) $(RV64OBJ)
 
-.PHONY: all
-all: $(objdir)/cproc $(objdir)/cproc-qbe
+SRCALL   = $(OBJ:.o=.c)
 
-DRIVER_SRC=\
-	driver.c\
-	util.c
-DRIVER_OBJ=$(DRIVER_SRC:%.c=$(objdir)/%.o)
+CC       = cc
+CFLAGS   = -std=c99 -g -Wall -Wextra -Wpedantic
+
+qbe: $(OBJ)
+	$(CC) $(LDFLAGS) $(OBJ) -o $@
+
+.c.o:
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJ): all.h ops.h
+$(AMD64OBJ): amd64/all.h
+$(ARM64OBJ): arm64/all.h
+$(RV64OBJ): rv64/all.h
+main.o: config.h
 
 config.h:
-	./configure
+	@case `uname` in                               \
+	*Darwin*)                                      \
+		case `uname -m` in                     \
+		*arm64*)                               \
+			echo "#define Deftgt T_arm64_apple";\
+			;;                             \
+		*)                                     \
+			echo "#define Deftgt T_amd64_apple";\
+			;;                             \
+		esac                                   \
+		;;                                     \
+	*)                                             \
+		case `uname -m` in                     \
+		*aarch64*|*arm64*)                     \
+			echo "#define Deftgt T_arm64"; \
+			;;                             \
+		*riscv64*)                             \
+			echo "#define Deftgt T_rv64";  \
+			;;                             \
+		*)                                     \
+			echo "#define Deftgt T_amd64_sysv";\
+			;;                             \
+		esac                                   \
+		;;                                     \
+	esac > $@
 
-$(objdir)/cproc: $(DRIVER_OBJ)
-	$(CC) $(LDFLAGS) -o $@ $(DRIVER_OBJ)
+install: qbe
+	mkdir -p "$(DESTDIR)$(BINDIR)"
+	install -m755 qbe "$(DESTDIR)$(BINDIR)/qbe"
 
-SRC=\
-	attr.c\
-	decl.c\
-	eval.c\
-	expr.c\
-	init.c\
-	main.c\
-	map.c\
-	pp.c\
-	scan.c\
-	scope.c\
-	stmt.c\
-	targ.c\
-	token.c\
-	tree.c\
-	type.c\
-	utf.c\
-	util.c\
-	$(BACKEND).c
-OBJ=$(SRC:%.c=$(objdir)/%.o)
-HDR=\
-	cc.h\
-	tokens.h\
-	util.h
+uninstall:
+	rm -f "$(DESTDIR)$(BINDIR)/qbe"
 
-$(objdir)/cproc-qbe: $(OBJ)
-	$(CC) $(LDFLAGS) -o $@ $(OBJ)
-
-$(objdir)/attr.o    : attr.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ attr.c
-$(objdir)/decl.o    : decl.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ decl.c
-$(objdir)/driver.o  : driver.c  util.h config.h $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ driver.c
-$(objdir)/eval.o    : eval.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ eval.c
-$(objdir)/expr.o    : expr.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ expr.c
-$(objdir)/init.o    : init.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ init.c
-$(objdir)/main.o    : main.c    $(HDR) arg.h    $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ main.c
-$(objdir)/map.o     : map.c     util.h          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ map.c
-$(objdir)/pp.o      : pp.c      $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ pp.c
-$(objdir)/qbe.o     : qbe.c     $(HDR) ops.h    $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ qbe.c
-$(objdir)/scan.o    : scan.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ scan.c
-$(objdir)/scope.o   : scope.c   $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ scope.c
-$(objdir)/stmt.o    : stmt.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ stmt.c
-$(objdir)/targ.o    : targ.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ targ.c
-$(objdir)/token.o   : token.c   $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ token.c
-$(objdir)/tree.o    : tree.c    util.h          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ tree.c
-$(objdir)/type.o    : type.c    $(HDR)          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ type.c
-$(objdir)/utf.o     : utf.c     utf.h           $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ utf.c
-$(objdir)/util.o    : util.c    util.h          $(stagedeps) ; $(CC) $(CFLAGS) -c -o $@ util.c
-
-# Make sure stage2 and stage3 binaries are stripped by adding -s to
-# LDFLAGS. Otherwise they will contain paths to object files, which
-# differ between stages.
-
-.PHONY: stage2
-stage2: all
-	@mkdir -p $@
-	$(MAKE) objdir=$@ stagedeps='cproc cproc-qbe' CC=$(objdir)/cproc LDFLAGS='$(LDFLAGS) -s'
-
-.PHONY: stage3
-stage3: stage2
-	@mkdir -p $@
-	$(MAKE) objdir=$@ stagedeps='stage2/cproc stage2/cproc-qbe' CC=$(objdir)/stage2/cproc LDFLAGS='$(LDFLAGS) -s'
-
-.PHONY: bootstrap
-bootstrap: stage2 stage3
-	cmp stage2/cproc stage3/cproc
-	cmp stage2/cproc-qbe stage3/cproc-qbe
-
-.PHONY: check
-check: all
-	@CCQBE=./cproc-qbe ./runtests
-
-.PHONY: check-stage2
-check-stage2: all
-	@CCQBE=stage2/cproc-qbe ./runtests
-
-.PHONY: install
-install: all
-	mkdir -p $(DESTDIR)$(BINDIR)
-	cp $(objdir)/cproc $(objdir)/cproc-qbe $(DESTDIR)$(BINDIR)
-	mkdir -p $(DESTDIR)$(MANDIR)/man1
-	cp cproc.1 $(DESTDIR)$(MANDIR)/man1
-
-.PHONY: clean
 clean:
-	rm -rf cproc $(DRIVER_OBJ) cproc-qbe $(OBJ) stage2 stage3
+	rm -f *.o */*.o qbe
+
+clean-gen: clean
+	rm -f config.h
+
+check: qbe
+	tools/test.sh all
+
+check-x86_64: qbe
+	TARGET=x86_64 tools/test.sh all
+
+check-arm64: qbe
+	TARGET=arm64 tools/test.sh all
+
+check-rv64: qbe
+	TARGET=rv64 tools/test.sh all
+
+check-amd64_win: qbe
+	TARGET=amd64_win tools/test.sh all
+
+src:
+	@echo $(SRCALL)
+
+80:
+	@for F in $(SRCALL);                       \
+	do                                         \
+		awk "{                             \
+			gsub(/\\t/, \"        \"); \
+			if (length(\$$0) > $@)     \
+				printf(\"$$F:%d: %s\\n\", NR, \$$0); \
+		}" < $$F;                          \
+	done
+
+wc:
+	@wc -l $(SRCALL)
+
+.PHONY: clean clean-gen check check-arm64 check-rv64 check-amd64_win src 80 wc install uninstall
